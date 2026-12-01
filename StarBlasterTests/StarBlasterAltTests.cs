@@ -1,18 +1,19 @@
 using System;
 using System.IO;
-using System.Threading;
 using AltTester.AltTesterSDK.Driver;
 using NUnit.Framework;
 using AventStack.ExtentReports;
 using AventStack.ExtentReports.Reporter;
 using NUnit.Framework.Interfaces;
+using StarBlasterTests.Pages;
 
 [TestFixture]
 public class StarBlasterAltTests
 {
-    private const double SceneTimeoutSeconds = 15;
-    private const float CameraOrthographicSize = 10f;
     private AltDriver altDriver;
+    private MainMenuPage _mainMenuPage;
+    private GamePage _gamePage;
+    private GameOverPage _gameOverPage;
     private static ExtentReports _extent;
     private ExtentTest _test;
     private static string _reportFolder;
@@ -35,6 +36,9 @@ public class StarBlasterAltTests
 
         // 2. Hubungkan ke game
         altDriver = new AltDriver();
+        _mainMenuPage = new MainMenuPage(altDriver);
+        _gamePage = new GamePage(altDriver);
+        _gameOverPage = new GameOverPage(altDriver);
     }
 
     [OneTimeTearDown]
@@ -61,8 +65,7 @@ public class StarBlasterAltTests
         _quitRequested = false;
 
         // 2. Muat ulang MainMenu sebelum tiap tes
-        altDriver.LoadScene("MainMenu");
-        altDriver.WaitForCurrentSceneToBe("MainMenu", SceneTimeoutSeconds);
+        _mainMenuPage.Load();
     }
 
     [TearDown]
@@ -111,31 +114,30 @@ public class StarBlasterAltTests
     [Test]
     public void MainMenu_DisplaysTitleAndStartButton()
     {
-        Assert.That(altDriver.FindObject(By.NAME, "Title").GetText(), Is.EqualTo("Star Blaster"));
-        Assert.That(altDriver.FindObject(By.NAME, "StartButton"), Is.Not.Null);
-        Assert.That(altDriver.FindObject(By.NAME, "QuitButton"), Is.Not.Null);
+        Assert.That(_mainMenuPage.GetTitleText(), Is.EqualTo("Star Blaster"));
+        Assert.That(_mainMenuPage.IsStartButtonVisible(), Is.True);
+        Assert.That(_mainMenuPage.IsQuitButtonVisible(), Is.True);
     }
 
     [Test]
     public void StartButton_LoadsGameAndResetsScore()
     {
-        altDriver.FindObject(By.NAME, "StartButton").Click();
-        altDriver.WaitForCurrentSceneToBe("GameScene", SceneTimeoutSeconds);
+        StartGame();
 
-        Assert.That(altDriver.FindObject(By.NAME, "Player"), Is.Not.Null);
-        Assert.That(altDriver.FindObject(By.NAME, "ScoreText").GetText(), Is.EqualTo("0000000000"));
-        Assert.That(altDriver.FindObject(By.NAME, "HPSlider"), Is.Not.Null);
+        Assert.That(_gamePage.IsPlayerVisible(), Is.True);
+        Assert.That(_gamePage.GetScoreText(), Is.EqualTo("0000000000"));
+        Assert.That(_gamePage.IsHealthSliderVisible(), Is.True);
     }
 
     [Test]
     public void Player_MovesRightWhenRightArrowIsPressed()
     {
         StartGame();
-        var playerBeforeInput = altDriver.FindObject(By.NAME, "Player").GetWorldPosition();
+        var playerBeforeInput = _gamePage.GetPlayerPosition();
 
-        altDriver.PressKey(AltKeyCode.RightArrow, duration: 0.3f);
+        _gamePage.MovePlayerRight();
 
-        var playerAfterInput = altDriver.FindObject(By.NAME, "Player").GetWorldPosition();
+        var playerAfterInput = _gamePage.GetPlayerPosition();
         Assert.That(playerAfterInput.x, Is.GreaterThan(playerBeforeInput.x + 0.1f));
     }
 
@@ -143,19 +145,11 @@ public class StarBlasterAltTests
     public void Player_FiresProjectileWhileFireKeyIsHeld()
     {
         StartGame();
-        var projectileCountBefore = altDriver.FindObjectsWhichContain(By.NAME, "Player Projectile").Count;
+        var projectileCountBefore = _gamePage.GetProjectileCount();
 
-        altDriver.KeyDown(AltKeyCode.Space);
-        try
-        {
-            Thread.Sleep(500);
-        }
-        finally
-        {
-            altDriver.KeyUp(AltKeyCode.Space);
-        }
+        _gamePage.HoldFireKey(0.5f);
 
-        var projectileCountAfter = altDriver.FindObjectsWhichContain(By.NAME, "Player Projectile").Count;
+        var projectileCountAfter = _gamePage.GetProjectileCount();
         Assert.That(projectileCountAfter, Is.GreaterThan(projectileCountBefore));
     }
 
@@ -163,44 +157,19 @@ public class StarBlasterAltTests
     public void Enemy_DefeatedIncreasesScore()
     {
         StartGame();
+        _gamePage.DefeatFirstEnemy();
 
-        // Langsung cari Enemy(Clone) atau Enemy Tank(Clone) dengan interval cepat (0.1 detik)
-        var enemy = altDriver.WaitForObject(
-            By.NAME,
-            "Enemy(Clone)",
-            enabled: false,
-            timeout: SceneTimeoutSeconds,
-            interval: 0.1);
-
-        // Berikan damage besar agar langsung hancur dan menambah skor
-        enemy.CallComponentMethod<string>(
-            "Health",
-            "TakeDamage",
-            "Assembly-CSharp",
-            new object[] { 999 },
-            new[] { "System.Int32" });
-
-        altDriver.WaitForObjectNotBePresent(By.ID, enemy.id.ToString(), timeout: SceneTimeoutSeconds);
-
-        string currentScore = altDriver.FindObject(By.NAME, "ScoreText").GetText();
-        Assert.That(int.Parse(currentScore), Is.GreaterThan(0));
+        Assert.That(_gamePage.GetScoreValue(), Is.GreaterThan(0));
     }
 
     [Test]
     public void Player_DefeatedTransitionsToGameOver()
     {
         StartGame();
-        var player = altDriver.WaitForObject(By.NAME, "Player", timeout: SceneTimeoutSeconds);
+        _gamePage.DamagePlayer(50);
+        _gameOverPage.WaitUntilLoaded();
 
-        player.CallComponentMethod<string>(
-            "Health",
-            "TakeDamage",
-            "Assembly-CSharp",
-            new object[] { 50 },
-            new[] { "System.Int32" });
-
-        altDriver.WaitForCurrentSceneToBe("GameOver", SceneTimeoutSeconds);
-        Assert.That(altDriver.FindObject(By.NAME, "Title").GetText(), Is.EqualTo("GAME OVER"));
+        Assert.That(_gameOverPage.GetTitleText(), Is.EqualTo(GameOverPage.ExpectedTitleText));
     }
 
     [Test, Explicit("Menutup aplikasi; jalankan terpisah sebagai tes terakhir.")]
@@ -210,21 +179,20 @@ public class StarBlasterAltTests
         altDriver.GetPNGScreenshot(Path.Combine(_reportFolder, imageName));
 
         _quitRequested = true;
-        altDriver.FindObject(By.NAME, "QuitButton").Click(wait: false);
-        Thread.Sleep(1000);
+        _mainMenuPage.ClickQuitWithoutWaiting();
+        System.Threading.Thread.Sleep(1000);
 
-        Assert.Throws<AltException>(() => altDriver.GetCurrentScene());
+        Assert.Throws<AltException>(() => _mainMenuPage.GetTitleText());
     }
 
     [Test]
     public void Player_DoesNotCrossLeftScreenBoundary()
     {
         StartGame();
-        MovePlayerToHorizontalBoundary(AltKeyCode.LeftArrow);
+        _gamePage.MovePlayerToHorizontalBoundary(AltKeyCode.LeftArrow);
 
-        var playerPosition = altDriver.FindObject(By.NAME, "Player").GetWorldPosition();
-        var screenSize = altDriver.GetApplicationScreenSize();
-        float expectedLeftBoundary = -CameraOrthographicSize * screenSize.x / screenSize.y + 1f;
+        var playerPosition = _gamePage.GetPlayerPosition();
+        float expectedLeftBoundary = _gamePage.CalculateExpectedLeftBoundary();
 
         Assert.That(playerPosition.x, Is.EqualTo(expectedLeftBoundary).Within(0.1f));
     }
@@ -233,11 +201,10 @@ public class StarBlasterAltTests
     public void Player_DoesNotCrossRightScreenBoundary()
     {
         StartGame();
-        MovePlayerToHorizontalBoundary(AltKeyCode.RightArrow);
+        _gamePage.MovePlayerToHorizontalBoundary(AltKeyCode.RightArrow);
 
-        var playerPosition = altDriver.FindObject(By.NAME, "Player").GetWorldPosition();
-        var screenSize = altDriver.GetApplicationScreenSize();
-        float expectedRightBoundary = CameraOrthographicSize * screenSize.x / screenSize.y - 1f;
+        var playerPosition = _gamePage.GetPlayerPosition();
+        float expectedRightBoundary = _gamePage.CalculateExpectedRightBoundary();
 
         Assert.That(playerPosition.x, Is.EqualTo(expectedRightBoundary).Within(0.1f));
     }
@@ -245,50 +212,29 @@ public class StarBlasterAltTests
     [Test]
     public void GameOver_StartAgainLoadsGameWithZeroScore()
     {
-        LoadGameOver();
+        _gameOverPage.Load();
 
-        altDriver.FindObject(By.NAME, "StartButton").Click();
-        altDriver.WaitForCurrentSceneToBe("GameScene", SceneTimeoutSeconds);
+        _gameOverPage.ClickStartAgain();
+        _gamePage.WaitUntilLoaded();
 
-        Assert.That(altDriver.FindObject(By.NAME, "ScoreText").GetText(), Is.EqualTo("0000000000"));
-        Assert.That(altDriver.FindObject(By.NAME, "Player"), Is.Not.Null);
+        Assert.That(_gamePage.GetScoreText(), Is.EqualTo("0000000000"));
+        Assert.That(_gamePage.IsPlayerVisible(), Is.True);
     }
 
     [Test]
     public void GameOver_MainMenuButtonReturnsToMainMenu()
     {
-        LoadGameOver();
+        _gameOverPage.Load();
 
-        altDriver.FindObject(By.NAME, "QuitButton").Click();
-        altDriver.WaitForCurrentSceneToBe("MainMenu", SceneTimeoutSeconds);
+        _gameOverPage.ClickMainMenu();
+        _mainMenuPage.WaitUntilLoaded();
 
-        Assert.That(altDriver.FindObject(By.NAME, "StartButton"), Is.Not.Null);
+        Assert.That(_mainMenuPage.IsStartButtonVisible(), Is.True);
     }
 
     private void StartGame()
     {
-        altDriver.FindObject(By.NAME, "StartButton").Click();
-        altDriver.WaitForCurrentSceneToBe("GameScene", SceneTimeoutSeconds);
-        altDriver.WaitForObject(By.NAME, "Player", timeout: SceneTimeoutSeconds);
-    }
-
-    private void LoadGameOver()
-    {
-        altDriver.LoadScene("GameOver");
-        altDriver.WaitForCurrentSceneToBe("GameOver", SceneTimeoutSeconds);
-        altDriver.WaitForObject(By.NAME, "StartButton", timeout: SceneTimeoutSeconds);
-    }
-
-    private void MovePlayerToHorizontalBoundary(AltKeyCode direction)
-    {
-        altDriver.KeyDown(direction);
-        try
-        {
-            Thread.Sleep(2500);
-        }
-        finally
-        {
-            altDriver.KeyUp(direction);
-        }
+        _mainMenuPage.ClickStart();
+        _gamePage.WaitUntilLoaded();
     }
 }
