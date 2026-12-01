@@ -107,3 +107,9 @@ InitTestScene*.unity*
 
 # Auto-generated cache in Assets folder
 /[Aa]ssets/[Ss]ceneDependencyCache*
+
+# AltTester .NET Test Project
+StarBlasterTests/bin/
+StarBlasterTests/obj/
+StarBlasterTests/TestResults/
+!StarBlasterTests/StarBlasterTests.csproj
