@@ -48,10 +48,7 @@ Star-Blaster-v2/
 
 ---
 
-## 📊 Test Execution Report (ExtentReports)
-Every test run automatically generates a timestamped HTML report (`LaporanStarBlaster.html`) embedded with full-screen game captures (`GetPNGScreenshot`) for each test case:
-
-> 💡 *Tip: Ganti baris ini dengan screenshot dari `LaporanStarBlaster.html` kamu (misalnya simpan gambar di `docs/report-preview.png` lalu tulis `![Test Report](docs/report-preview.png)`).*
+![Test Report](docs/report-preview.png)
 
 ---
 
